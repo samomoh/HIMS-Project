@@ -2,8 +2,7 @@
 
 import { useState } from 'react';
 import { User, Shield, Bell, Settings as SettingsIcon, Save } from 'lucide-react';
-import Link from 'next/link';
-import { updateProfileSettingsAction, updateSystemSettingsAction } from './actions';
+import { changeOwnPasswordAction, updateProfileSettingsAction, updateSystemSettingsAction } from './actions';
 
 export default function SettingsClient({ 
   currentUser, 
@@ -20,6 +19,15 @@ export default function SettingsClient({
   // Profile Form State
   const [profileName, setProfileName] = useState(currentUser?.name || '');
   const [profileEmail, setProfileEmail] = useState(currentUser?.email || '');
+  const [profileContact, setProfileContact] = useState(currentUser?.contactNumber || '');
+  const [profileCurrentPassword, setProfileCurrentPassword] = useState('');
+  const [profileMessage, setProfileMessage] = useState('');
+  const [profileError, setProfileError] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [securityMessage, setSecurityMessage] = useState('');
+  const [securityError, setSecurityError] = useState(false);
 
   // System Settings State
   const [systemName, setSystemName] = useState(initialSettings['HOSPITAL_NAME'] || 'HealthAI HMIS');
@@ -31,11 +39,35 @@ export default function SettingsClient({
     e.preventDefault();
     if (!currentUser) return;
     setIsSubmitting(true);
+    setProfileMessage('');
     try {
-      await updateProfileSettingsAction(currentUser.id, profileName, profileEmail);
-      alert('Profile updated successfully!');
+      await updateProfileSettingsAction(profileName, profileEmail, profileContact, profileCurrentPassword);
+      setProfileCurrentPassword('');
+      setProfileMessage('Profile updated successfully.');
+      setProfileError(false);
     } catch (err) {
-      alert('Failed to update profile.');
+      setProfileMessage(err instanceof Error ? err.message : 'Failed to update profile.');
+      setProfileError(true);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword !== confirmPassword) {
+      setSecurityMessage('The new passwords do not match.');
+      setSecurityError(true);
+      return;
+    }
+    setIsSubmitting(true);
+    setSecurityMessage('');
+    try {
+      await changeOwnPasswordAction(currentPassword, newPassword);
+      window.location.assign('/auth/login?passwordChanged=1');
+    } catch (err) {
+      setSecurityMessage(err instanceof Error ? err.message : 'Could not change your password.');
+      setSecurityError(true);
     } finally {
       setIsSubmitting(false);
     }
@@ -93,6 +125,7 @@ export default function SettingsClient({
       <div className="p-6">
         {activeTab === 'Profile' && (
           <form onSubmit={handleProfileSubmit} className="space-y-8">
+            {profileMessage && <p role={profileError ? 'alert' : 'status'} className={`rounded-md border px-3 py-2 text-sm ${profileError ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{profileMessage}</p>}
             <div>
               <h2 className="text-base font-semibold leading-7 text-gray-900">Personal Information</h2>
               <p className="mt-1 text-sm leading-6 text-gray-500">Update your personal details and how others see you on the system.</p>
@@ -110,7 +143,22 @@ export default function SettingsClient({
                   <div className="mt-2">
                     <input id="email" required type="email" value={profileEmail} onChange={e => setProfileEmail(e.target.value)} className="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm sm:leading-6" />
                   </div>
+                  <p className="mt-1 text-xs text-gray-500">Changing your email also changes your sign-in address and requires your current password.</p>
                 </div>
+
+                <div className="sm:col-span-4">
+                  <label htmlFor="contact-number" className="block text-sm font-medium leading-6 text-gray-900">Contact number</label>
+                  <div className="mt-2">
+                    <input id="contact-number" type="tel" maxLength={50} autoComplete="tel" value={profileContact} onChange={e => setProfileContact(e.target.value)} placeholder="e.g. +232 00 000000" className="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm sm:leading-6" />
+                  </div>
+                </div>
+
+                {profileEmail.trim().toLowerCase() !== currentUser?.email?.toLowerCase() && <div className="sm:col-span-4">
+                  <label htmlFor="profile-current-password" className="block text-sm font-medium leading-6 text-gray-900">Current password</label>
+                  <div className="mt-2">
+                    <input id="profile-current-password" required type="password" autoComplete="current-password" value={profileCurrentPassword} onChange={e => setProfileCurrentPassword(e.target.value)} className="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm sm:leading-6" />
+                  </div>
+                </div>}
                 
                 <div className="sm:col-span-4">
                   <label className="block text-sm font-medium leading-6 text-gray-900">Role</label>
@@ -131,18 +179,30 @@ export default function SettingsClient({
         )}
 
         {activeTab === 'Security' && (
-          <div className="space-y-6">
+          <form onSubmit={handlePasswordSubmit} className="space-y-6">
             <div>
               <h2 className="text-base font-semibold leading-7 text-gray-900">Password & Security</h2>
-              <p className="mt-1 text-sm leading-6 text-gray-500">Manage your password and security preferences.</p>
+              <p className="mt-1 text-sm leading-6 text-gray-500">Choose a new password. You’ll be signed out of all sessions after it changes.</p>
             </div>
-            <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
-              <p className="text-sm text-gray-700 mb-4">To update your password, please use the secure password reset flow.</p>
-              <Link href="/auth/reset-password" className="inline-flex items-center rounded-md bg-white px-3 py-2 text-sm font-semibold text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 hover:bg-gray-50">
-                Go to Password Reset
-              </Link>
+            {securityMessage && <p role={securityError ? 'alert' : 'status'} className={`rounded-md border px-3 py-2 text-sm ${securityError ? 'border-red-200 bg-red-50 text-red-800' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}>{securityMessage}</p>}
+            <div className="grid max-w-xl grid-cols-1 gap-5">
+              <label className="block text-sm font-medium text-gray-900">Current password
+                <input required type="password" autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} className="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm" />
+              </label>
+              <label className="block text-sm font-medium text-gray-900">New password
+                <input required type="password" minLength={12} maxLength={1024} autoComplete="new-password" value={newPassword} onChange={e => setNewPassword(e.target.value)} className="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm" />
+                <span className="mt-1 block text-xs font-normal text-gray-500">Use at least 12 characters.</span>
+              </label>
+              <label className="block text-sm font-medium text-gray-900">Confirm new password
+                <input required type="password" minLength={12} maxLength={1024} autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} className="mt-2 block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-inset focus:ring-blue-600 sm:text-sm" />
+              </label>
             </div>
-          </div>
+            <div className="border-t border-gray-200 pt-5">
+              <button type="submit" disabled={isSubmitting} className="inline-flex items-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-500 disabled:opacity-50">
+                <Save className="mr-2 h-4 w-4" /> {isSubmitting ? 'Changing password…' : 'Change password'}
+              </button>
+            </div>
+          </form>
         )}
 
         {activeTab === 'Notifications' && (

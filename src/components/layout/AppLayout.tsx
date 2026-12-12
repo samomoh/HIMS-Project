@@ -49,7 +49,7 @@ const navigation = [
   { name: 'Audit trail', href: '/audit-trail', icon: Eye, roles: ['super_admin', 'admin', 'health_authority', 'ict_support'] },
   { name: 'Menu manager', href: '/menu-management', icon: Settings, roles: ['super_admin', 'admin'] },
   { name: 'Workflow Studio', href: '/workflow-studio', icon: Workflow, roles: ['super_admin'] },
-  { name: 'Settings', href: '/settings', icon: Settings, roles: ['super_admin', 'admin', 'doctor', 'specialist', 'nurse', 'receptionist', 'pharmacist', 'laboratory', 'radiology', 'emergency', 'medical_records', 'health_authority', 'ict_support'] },
+  { name: 'Settings', href: '/settings', icon: Settings, roles: ['super_admin', 'admin', 'doctor', 'specialist', 'nurse', 'receptionist', 'pharmacist', 'laboratory', 'radiology', 'emergency', 'medical_records', 'health_authority', 'ict_support', 'hr'] },
 ];
 
 const roleLabels: Record<string, string> = {
