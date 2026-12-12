@@ -18,6 +18,14 @@ function getResetOrigin() {
   return null;
 }
 
+export function getPasswordEmailConfigIssue() {
+  const missing: string[] = [];
+  if (!process.env.RESEND_API_KEY) missing.push('RESEND_API_KEY');
+  if (!process.env.RESET_EMAIL_FROM) missing.push('RESET_EMAIL_FROM');
+  if (!getResetOrigin()) missing.push('APP_URL (public HTTPS origin)');
+  return missing.length ? `Configure ${missing.join(', ')} to send password links.` : null;
+}
+
 export async function sendPasswordSetupEmail(
   user: { id: number; email: string; passwordHash: string | null },
   actorId: number,
@@ -25,7 +33,11 @@ export async function sendPasswordSetupEmail(
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.RESET_EMAIL_FROM;
   const origin = getResetOrigin();
-  if (!apiKey || !from || !origin) return false;
+  const configIssue = getPasswordEmailConfigIssue();
+  if (!apiKey || !from || !origin || configIssue) {
+    console.error('Password link email not sent.', configIssue);
+    return false;
+  }
 
   const token = randomBytes(32).toString('base64url');
   const expiry = new Date(Date.now() + 30 * 60 * 1000);
@@ -47,7 +59,10 @@ export async function sendPasswordSetupEmail(
       }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) throw new Error(`Email service returned ${response.status}.`);
+    if (!response.ok) {
+      const serviceMessage = (await response.text()).slice(0, 500);
+      throw new Error(`Email service returned ${response.status}: ${serviceMessage}`);
+    }
 
     await logAuditTrail(actorId, setup ? 'Sent Account Setup Email' : 'Sent Password Reset Email', 'User Management', `Sent a ${setup ? 'setup' : 'password reset'} email for account ID ${user.id}.`);
     return true;

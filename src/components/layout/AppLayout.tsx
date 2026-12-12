@@ -7,7 +7,7 @@ import {
   Activity, Calendar, CalendarClock, BedDouble, Users, FileText, Settings, Menu, X, HeartPulse, Pill,
   CreditCard, Bot, UserCog, FlaskConical, Radiation, ClipboardList,
   Stethoscope, Microscope, Siren, FolderArchive, Landmark, Eye, ServerCog,
-  Badge, Search, Bell, LayoutDashboard, ShieldCheck, LogOut, Workflow,
+  Badge, LayoutDashboard, ShieldCheck, LogOut, Workflow,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -15,6 +15,8 @@ import { twMerge } from 'tailwind-merge';
 import type { Role } from '@/lib/session-token';
 import { signOutAction } from '@/app/auth/login/actions';
 import type { CustomMenuItem } from '@/lib/custom-navigation';
+import HeaderActions from './HeaderActions';
+import BackButton from './BackButton';
 
 const menuIcons = { LayoutDashboard, Users, BedDouble, Calendar, Siren, Stethoscope, Microscope, ClipboardList, FlaskConical, Radiation, Pill, FolderArchive, CreditCard, FileText, Landmark, Bot, UserCog, CalendarClock, Badge, ServerCog, Eye, Settings } satisfies Record<CustomMenuItem['icon'], LucideIcon>;
 
@@ -122,6 +124,11 @@ export function AppLayout({ children, role, customNavigation = [], workflows = [
   if (pathname?.startsWith('/auth/') || pathname === '/unauthorized') return <>{children}</>;
   const current = navigation.find((item) => item.href === '/' ? pathname === '/' : pathname?.startsWith(item.href));
   const pageTitle = current?.name ?? workflows.find((item) => pathname === `/workflows/${item.id}`)?.name ?? customNavigation.find((item) => item.href !== '/' && pathname?.startsWith(item.href) && item.roles.includes(role))?.name ?? 'HealthAI';
+  const searchItems = [
+    ...navigation.filter((item) => item.roles.includes(role)).map((item) => ({ label: item.name, href: item.href, category: 'Pages' })),
+    ...customNavigation.filter((item) => item.roles.includes(role)).map((item) => ({ label: item.name, href: item.href, category: 'Custom links' })),
+    ...(role === 'super_admin' ? workflows.map((item) => ({ label: item.name, href: `/workflows/${item.id}`, category: 'Workflows' })) : []),
+  ];
 
   return (
     <div className="app-frame">
@@ -135,12 +142,11 @@ export function AppLayout({ children, role, customNavigation = [], workflows = [
         <header className="topbar">
           <div className="topbar-left">
             <button className="mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open navigation"><Menu size={21} /></button>
+            <BackButton />
             <div className="breadcrumb"><span>Workspace</span><span className="breadcrumb-slash">/</span><strong>{pageTitle}</strong></div>
           </div>
           <div className="topbar-actions">
-            <div className="topbar-search"><Search size={16} /><span>Search workspace</span><kbd>⌘ K</kbd></div>
-            <span className="topbar-divider" />
-            <button className="icon-button" aria-label="Notifications"><Bell size={18} /><i /></button>
+            <HeaderActions searchItems={searchItems} />
             <button className="sign-out" onClick={async () => { try { await signOutAction(); } finally { window.location.assign('/auth/login'); } }} aria-label="Sign out"><LogOut size={16} /><span>Sign out</span></button>
           </div>
         </header>

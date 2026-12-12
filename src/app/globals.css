@@ -41,6 +41,10 @@ a { text-decoration: none; }
 .app-main { display: flex; min-width: 0; min-height: 100vh; flex: 1; flex-direction: column; margin-left: 252px; }
 .topbar { position: sticky; top: 0; z-index: 10; display: flex; height: 62px; align-items: center; justify-content: space-between; padding: 0 34px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,.94); backdrop-filter: blur(12px); }
 .topbar-left, .topbar-actions { display: flex; align-items: center; }
+.topbar-left { gap: 12px; min-width: 0; }
+.back-button { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid #e5ebee; border-radius: 6px; background: white; color: #61737c; font-size: 10px; transition: background .15s, border-color .15s, color .15s; }
+.back-button:hover { border-color: #c7d6d9; background: #f8fafb; color: #183440; }
+.back-button:focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px; }
 .breadcrumb { display: flex; align-items: center; gap: 10px; color: #87959c; font-size: 11px; }
 .breadcrumb strong { color: #344b57; font-weight: 600; }
 .breadcrumb-slash { color: #c1cbd0; }
@@ -126,4 +130,7 @@ a { text-decoration: none; }
   .app-footer > span:nth-child(2) { display: none; }
   .auth-card { padding: 28px 22px; }
   .sign-out span { display: none; }
+  .topbar-left { gap: 7px; }
+  .back-button { width: 30px; height: 30px; justify-content: center; padding: 0; }
+  .back-button span { display: none; }
 }

@@ -7,7 +7,7 @@ import { users } from '@/db/schema';
 import { logAuditTrail } from '@/lib/audit';
 import { hashPassword, requireUser } from '@/lib/auth';
 import { ROLES, type Role } from '@/lib/session-token';
-import { sendPasswordSetupEmail } from '@/lib/password-reset-email';
+import { getPasswordEmailConfigIssue, sendPasswordSetupEmail } from '@/lib/password-reset-email';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 
 type CreateMode = 'email' | 'manual';
@@ -115,6 +115,6 @@ export async function sendSystemUserPasswordEmailAction(id: number) {
   if (sent) revalidatePath('/users');
   return {
     success: sent,
-    message: sent ? `A secure link was emailed to ${target.email}.` : 'Email delivery is not configured or the message could not be sent. Set a password manually or check the email settings.',
+    message: sent ? `A secure link was emailed to ${target.email}.` : getPasswordEmailConfigIssue() ?? 'The email service rejected the message. Check the server log for the provider response, then try again.',
   };
 }
