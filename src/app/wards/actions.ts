@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { db } from '@/db';
-import { emergencyTriage, invoices, medicationAdministrations, patients, prescriptions, users, vitals, wardAdmissions, wardBeds, wardCareEntries, wards, wardTransfers } from '@/db/schema';
+import { emergencyTriage, invoices, medicationAdministrations, patients, prescriptions, users, vitals, wardAdmissions, wardBeds, wardCareEntries, wardPhotos, wards, wardTransfers } from '@/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { logAuditTrail } from '@/lib/audit';
@@ -36,6 +36,97 @@ export async function createWardAction(data: { name: string; specialty?: string;
   await safeAudit(actor.id, 'Created Ward', `Created ward ${name} with ${data.bedCount} beds.`);
   revalidatePath(WARD_PATH);
   return { id: ward.id };
+}
+
+export async function updateWardAction(data: { wardId: number; name: string; specialty?: string; location?: string; photo?: File | null }) {
+  const actor = await requireUser(['super_admin', 'admin']);
+  if (!data || !isId(data.wardId)) throw new Error('Choose a valid ward.');
+  const name = typeof data.name === 'string' ? data.name.trim() : '';
+  if ((data.specialty != null && typeof data.specialty !== 'string') || (data.location != null && typeof data.location !== 'string')) {
+    throw new Error('Enter valid ward details.');
+  }
+  const specialty = typeof data.specialty === 'string' ? data.specialty.trim() || null : null;
+  const location = typeof data.location === 'string' ? data.location.trim() || null : null;
+  if (!name || name.length > 120 || (specialty && specialty.length > 120) || (location && location.length > 120)) {
+    throw new Error('Enter a valid ward name, specialty, and location.');
+  }
+  const photo = data.photo;
+  let photoData: Buffer | null = null;
+  if (photo && photo.size > 0) {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || photo.size > 3 * 1024 * 1024) {
+      throw new Error('Choose a JPEG, PNG, or WebP ward photo up to 3 MB.');
+    }
+    photoData = Buffer.from(await photo.arrayBuffer());
+  }
+  const [duplicate] = await db.select({ id: wards.id }).from(wards)
+    .where(and(sql`lower(${wards.name}) = lower(${name})`, sql`${wards.id} <> ${data.wardId}`)).limit(1);
+  if (duplicate) throw new Error('A ward with this name already exists. Choose a different name.');
+  const [updated] = await db.update(wards).set({ name, specialty, location }).where(eq(wards.id, data.wardId)).returning({ id: wards.id });
+  if (!updated) throw new Error('Ward not found.');
+  if (photoData) {
+    await db.insert(wardPhotos).values({ wardId: updated.id, photoData, photoMimeType: photo!.type })
+      .onConflictDoUpdate({ target: wardPhotos.wardId, set: { photoData, photoMimeType: photo!.type, uploadedAt: new Date() } });
+  }
+  await safeAudit(actor.id, 'Updated Ward', `Updated ward ${name} (ID ${updated.id}).`);
+  revalidatePath(WARD_PATH);
+}
+
+export async function deleteWardAction(wardId: number) {
+  const actor = await requireUser(['super_admin', 'admin']);
+  if (!isId(wardId)) throw new Error('Choose a valid ward.');
+  const wardName = await db.transaction(async (tx) => {
+    const [ward] = await tx.select({ id: wards.id, name: wards.name }).from(wards).where(eq(wards.id, wardId)).limit(1).for('update');
+    if (!ward) throw new Error('Ward not found.');
+    const [inUseBed] = await tx.select({ id: wardBeds.id }).from(wardBeds)
+      .where(and(eq(wardBeds.wardId, wardId), inArray(wardBeds.status, ['Occupied', 'Cleaning']))).limit(1);
+    if (inUseBed) throw new Error('A ward with occupied or cleaning beds cannot be deleted.');
+    const [admission] = await tx.select({ id: wardAdmissions.id }).from(wardAdmissions).where(eq(wardAdmissions.wardId, wardId)).limit(1);
+    if (admission) throw new Error('This ward has admission history and cannot be deleted. Its clinical records must be preserved.');
+    const [transfer] = await tx.select({ id: wardTransfers.id }).from(wardTransfers)
+      .where(sql`${wardTransfers.fromWardId} = ${wardId} OR ${wardTransfers.toWardId} = ${wardId}`).limit(1);
+    if (transfer) throw new Error('This ward appears in transfer history and cannot be deleted.');
+    const [bedAdmission] = await tx.select({ id: wardAdmissions.id }).from(wardAdmissions)
+      .innerJoin(wardBeds, eq(wardAdmissions.bedId, wardBeds.id)).where(eq(wardBeds.wardId, wardId)).limit(1);
+    if (bedAdmission) throw new Error('Beds in this ward appear in admission history and cannot be deleted.');
+    const [bedTransfer] = await tx.select({ id: wardTransfers.id }).from(wardTransfers)
+      .innerJoin(wardBeds, sql`${wardTransfers.fromBedId} = ${wardBeds.id} OR ${wardTransfers.toBedId} = ${wardBeds.id}`)
+      .where(eq(wardBeds.wardId, wardId)).limit(1);
+    if (bedTransfer) throw new Error('Beds in this ward appear in transfer history and cannot be deleted.');
+    await tx.delete(wards).where(eq(wards.id, wardId));
+    return ward.name;
+  });
+  await safeAudit(actor.id, 'Deleted Ward', `Deleted ward ${wardName} (ID ${wardId}).`);
+  revalidatePath(WARD_PATH);
+  return { name: wardName };
+}
+
+export async function updateBedAction(data: { bedId: number; bedNumber: string }) {
+  const actor = await requireUser(['super_admin', 'admin']);
+  if (!data || !isId(data.bedId) || typeof data.bedNumber !== 'string') throw new Error('Enter valid bed details.');
+  const bedNumber = data.bedNumber.trim();
+  if (!bedNumber || bedNumber.length > 30 || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(bedNumber)) {
+    throw new Error('Use a bed label with letters, numbers, periods, underscores, or hyphens.');
+  }
+  const [existing] = await db.select({ id: wardBeds.id, wardId: wardBeds.wardId, bedNumber: wardBeds.bedNumber, status: wardBeds.status })
+    .from(wardBeds).where(eq(wardBeds.id, data.bedId)).limit(1);
+  if (!existing) throw new Error('Bed not found.');
+  if (!['Available', 'Reserved', 'Out of service'].includes(existing.status)) {
+    throw new Error('Occupied or cleaning beds cannot be renamed.');
+  }
+  let updated: { id: number } | undefined;
+  try {
+    [updated] = await db.update(wardBeds).set({ bedNumber })
+      .where(and(eq(wardBeds.id, data.bedId), inArray(wardBeds.status, ['Available', 'Reserved', 'Out of service'])))
+      .returning({ id: wardBeds.id });
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === '23505') {
+      throw new Error('This bed label is already used in the ward.');
+    }
+    throw error;
+  }
+  if (!updated) throw new Error('Bed status changed before the label could be updated. Refresh and try again.');
+  await safeAudit(actor.id, 'Renamed Ward Bed', `Renamed bed ${existing.bedNumber} to ${bedNumber} in ward ${existing.wardId}.`);
+  revalidatePath(WARD_PATH);
 }
 
 export async function addBedsAction(data: { wardId: number; bedCount: number }) {

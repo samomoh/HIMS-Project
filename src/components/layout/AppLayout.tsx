@@ -40,6 +40,7 @@ const navigation = [
   { name: 'Health authorities', href: '/authorities', icon: Landmark, roles: ['super_admin', 'admin', 'health_authority'] },
   { name: 'AI assistant', href: '/ai-assistant', icon: Bot, roles: ['super_admin', 'doctor', 'specialist', 'nurse', 'emergency'] },
   { name: 'Staff', href: '/staff', icon: UserCog, roles: ['super_admin', 'admin', 'hr'] },
+  { name: 'System users', href: '/users', icon: ShieldCheck, roles: ['super_admin', 'admin'] },
   { name: 'Shift management', href: '/shifts', icon: CalendarClock, roles: ['super_admin', 'admin', 'hr', 'doctor', 'specialist', 'nurse', 'receptionist', 'pharmacist', 'laboratory', 'radiology', 'emergency', 'medical_records', 'health_authority', 'ict_support'] },
   { name: 'ID cards', href: '/id-cards', icon: Badge, roles: ['super_admin', 'admin'] },
   { name: 'ICT support', href: '/ict-support', icon: ServerCog, roles: ['super_admin', 'admin', 'ict_support'] },

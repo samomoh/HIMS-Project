@@ -4,13 +4,15 @@ import { useMemo, useState, useTransition, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { BedDouble, ClipboardList, FileText, HeartPulse, Plus, RefreshCw, Stethoscope, UserRound, X } from 'lucide-react';
+import WardInventory from './WardInventory';
 import {
-  addBedsAction, addWardCareEntryAction, allocateAdmissionBedAction, administerWardMedicationAction, createAdmissionAction,
-  createWardAction, dischargeAdmissionAction, finalizeWardInvoiceAction, markBedAvailableAction,
-  recordWardVitalsAction, setBedStatusAction, transferAdmissionAction,
+  addBedsAction, addWardCareEntryAction, allocateAdmissionBedAction, administerWardMedicationAction, createAdmissionAction, deleteWardAction,
+  createWardAction, dischargeAdmissionAction, finalizeWardInvoiceAction,
+  recordWardVitalsAction, transferAdmissionAction,
 } from './actions';
 
-type WardBed = { wardId: number; wardName: string; specialty: string | null; location: string | null; bedId: number | null; bedNumber: string | null; bedStatus: string | null };
+type WardBed = { wardId: number; wardName: string; specialty: string | null; location: string | null; hasPhoto: number | null; bedId: number | null; bedNumber: string | null; bedStatus: string | null };
+type WardBedItem = Omit<WardBed, 'hasPhoto'> & { bedId: number; bedNumber: string };
 type Admission = { id: number; admissionNumber: string; patientId: number; patientName: string; patientLastName: string; dob: string; source: string; sourceDetails: string | null; diagnosis: string; attendingDoctorId: number | null; attendingDoctorName: string | null; wardId: number; wardName: string; bedId: number | null; bedNumber: string | null; status: string; admittedAt: Date | string; dischargedAt: Date | string | null; dischargeSummary: string | null; finalInvoiceId: number | null };
 type CareEntry = { id: number; admissionId: number; authorName?: string | null; entryType: string; note: string; createdAt: Date | string };
 type Vital = { id: number; patientId: number; bloodPressure: string | null; heartRate: number | null; temperature: string | null; respiratoryRate: number | null; oxygenSaturation: number | null; weight: string | null; height: string | null; recordedAt: Date | string; nurseName: string | null };
@@ -38,7 +40,7 @@ export default function WardsClient(props: {
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean; pending?: boolean } | null>(null);
   const [showWardSetup, setShowWardSetup] = useState(false);
   const [showAdmission, setShowAdmission] = useState(false);
   const canManageBeds = ['super_admin', 'admin'].includes(props.actorRole);
@@ -49,10 +51,13 @@ export default function WardsClient(props: {
   const isDoctor = canDoctor.includes(props.actorRole);
 
   const wards = useMemo(() => {
-    const groups = new Map<number, { id: number; name: string; specialty: string | null; location: string | null; beds: WardBed[] }>();
+    const groups = new Map<number, { id: number; name: string; specialty: string | null; location: string | null; hasPhoto: boolean; beds: WardBedItem[] }>();
     for (const row of props.wards) {
-      if (!groups.has(row.wardId)) groups.set(row.wardId, { id: row.wardId, name: row.wardName, specialty: row.specialty, location: row.location, beds: [] });
-      if (row.bedId) groups.get(row.wardId)!.beds.push(row);
+      if (!groups.has(row.wardId)) groups.set(row.wardId, { id: row.wardId, name: row.wardName, specialty: row.specialty, location: row.location, hasPhoto: row.hasPhoto !== null, beds: [] });
+      if (row.bedId !== null && row.bedNumber !== null) groups.get(row.wardId)!.beds.push({
+        wardId: row.wardId, wardName: row.wardName, specialty: row.specialty, location: row.location,
+        bedId: row.bedId, bedNumber: row.bedNumber, bedStatus: row.bedStatus,
+      });
     }
     return [...groups.values()];
   }, [props.wards]);
@@ -91,16 +96,30 @@ export default function WardsClient(props: {
     { panel: 'border-emerald-200 bg-emerald-50/50', count: 'bg-emerald-100 text-emerald-800', link: 'hover:border-emerald-200 hover:bg-emerald-50' },
   ];
 
-  const run = (action: () => Promise<unknown>, success: string, form?: HTMLFormElement) => {
+  const run = (action: () => Promise<unknown>, success: string, form?: HTMLFormElement, onSuccess?: () => void) => {
     startTransition(async () => {
       try {
         const result = await action();
         const resultText = result && typeof result === 'object' && 'admissionNumber' in result ? ` Admission number: ${(result as { admissionNumber: string }).admissionNumber}.` : '';
         setNotice({ text: `${success}${resultText}` });
         form?.reset();
+        onSuccess?.();
         router.refresh();
       } catch (error) {
         setNotice({ text: error instanceof Error ? error.message : 'The request could not be completed.', error: true });
+      }
+    });
+  };
+  const deleteWard = (wardId: number, wardName: string) => {
+    if (!window.confirm(`Delete ${wardName}? This permanently removes its beds. Wards with admission or transfer history cannot be deleted.`)) return;
+    setNotice({ text: `Deleting ${wardName}…`, pending: true });
+    startTransition(async () => {
+      try {
+        await deleteWardAction(wardId);
+        setNotice({ text: `${wardName} deleted successfully.` });
+        router.refresh();
+      } catch (error) {
+        setNotice({ text: error instanceof Error ? error.message : 'Ward could not be deleted.', error: true });
       }
     });
   };
@@ -151,7 +170,7 @@ export default function WardsClient(props: {
   return <div className="space-y-7">
     <header className="ward-hero relative isolate flex flex-wrap items-center justify-between gap-5 overflow-hidden rounded-2xl bg-gradient-to-r from-[#142b4a] via-[#174b67] to-[#087e83] p-6 text-white shadow-lg shadow-blue-950/10 sm:p-7"><div className="pointer-events-none absolute -right-10 -top-24 -z-10 h-64 w-64 rounded-full border-[28px] border-white/5" /><div><div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.16em] text-teal-200"><BedDouble className="h-4 w-4" />Inpatient services</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Ward Management &amp; Admissions</h1><p className="mt-2 max-w-2xl text-sm text-blue-100">Coordinate admission, bed placement, inpatient care, transfer, discharge, and billing.</p></div><div className="flex flex-wrap gap-2">{canManageBeds && <button type="button" onClick={() => setShowWardSetup(!showWardSetup)} className="rounded-lg border border-white/25 bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20">{showWardSetup ? 'Close ward setup' : 'Set up a ward'}</button>}{canAdmit && <button type="button" disabled={!wards.length} onClick={() => setShowAdmission(!showAdmission)} className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-bold text-blue-900 shadow-sm transition hover:bg-blue-50 disabled:opacity-50"><Plus className="h-4 w-4" />{showAdmission ? 'Close admission' : 'New admission'}</button>}</div></header>
 
-    {notice && <div role="status" className={`flex items-center justify-between rounded-lg px-4 py-3 text-sm ${notice.error ? 'bg-red-50 text-red-800' : 'bg-green-50 text-green-800'}`}><span>{notice.text}</span><button type="button" aria-label="Dismiss message" onClick={() => setNotice(null)}><X className="h-4 w-4" /></button></div>}
+    {notice && <div role={notice.error ? 'alert' : 'status'} aria-live="polite" className={`fixed right-4 top-4 z-[80] flex max-w-md items-center justify-between gap-4 rounded-lg px-4 py-3 text-sm shadow-lg ring-1 ${notice.error ? 'bg-white text-red-800 ring-red-200' : notice.pending ? 'bg-white text-blue-800 ring-blue-200' : 'bg-white text-green-800 ring-green-200'}`}><span>{notice.text}</span><button type="button" aria-label="Dismiss message" onClick={() => setNotice(null)}><X className="h-4 w-4" /></button></div>}
 
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" aria-label="Ward overview">
       <Metric label="Active inpatients" value={activeCount} hint="Currently admitted" icon={<UserRound className="h-5 w-5" />} tone="blue" />
@@ -182,7 +201,7 @@ export default function WardsClient(props: {
 
     {!wards.length && <div className="rounded-xl border border-dashed border-gray-300 bg-white p-10 text-center"><BedDouble className="mx-auto h-10 w-10 text-gray-400" /><h2 className="mt-3 text-lg font-semibold text-gray-900">Set up your first ward</h2><p className="mt-1 text-sm text-gray-600">Create wards and beds to start placing admitted patients.</p>{canManageBeds && <button onClick={() => setShowWardSetup(true)} className="mt-4 rounded-md bg-blue-700 px-4 py-2 text-sm font-semibold text-white">Set up a ward</button>}</div>}
 
-    {wards.length > 0 && <section aria-labelledby="beds-heading"><div className="mb-3"><h2 id="beds-heading" className="text-lg font-semibold text-gray-900">Ward beds</h2><p className="text-sm text-gray-500">Occupancy and readiness by ward. Admins can reserve beds or take beds out of service.</p></div><div className="grid gap-4 lg:grid-cols-2">{wards.map((ward) => { const occupied = ward.beds.filter((bed) => bed.bedStatus === 'Occupied').length; const ready = ward.beds.filter((bed) => bed.bedStatus === 'Available').length; const cleaning = ward.beds.filter((bed) => bed.bedStatus === 'Cleaning').length; const reserved = ward.beds.filter((bed) => bed.bedStatus === 'Reserved').length; const outOfService = ward.beds.filter((bed) => bed.bedStatus === 'Out of service').length; return <div key={ward.id} className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-gray-200"><div className="flex items-start justify-between"><div><h3 className="font-semibold text-gray-900">{ward.name}</h3><p className="text-sm text-gray-500">{[ward.specialty, ward.location].filter(Boolean).join(' · ') || 'General care'}</p></div><span className="text-sm font-medium text-gray-600">{occupied}/{ward.beds.length} occupied</span></div><div className="mt-3 flex flex-wrap gap-2">{ward.beds.map((bed) => { const status = bed.bedStatus || 'Available'; const color = status === 'Occupied' ? 'bg-blue-100 text-blue-800' : status === 'Cleaning' ? 'bg-amber-100 text-amber-800' : status === 'Reserved' ? 'bg-violet-100 text-violet-800' : status === 'Out of service' ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-800'; const canChangeStatus = canManageBeds && ['Available', 'Reserved', 'Out of service'].includes(status); return <div key={bed.bedId} className={'flex items-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium ' + color} title={status}><BedDouble className="h-3.5 w-3.5" />{bed.bedNumber}{canChangeStatus && <select aria-label={'Change ' + bed.bedNumber + ' status'} value={status} disabled={pending} onChange={(event) => run(() => setBedStatusAction({ bedId: bed.bedId!, status: event.target.value as 'Available' | 'Reserved' | 'Out of service' }), bed.bedNumber + ' status updated.')} className="ml-1 max-w-32 rounded border border-white/70 bg-white/80 px-1 py-0.5 text-xs text-gray-800"><option value="Available">Available</option><option value="Reserved">Reserved</option><option value="Out of service">Out of service</option></select>}{status === 'Cleaning' && canNurse && <button type="button" disabled={pending} onClick={() => run(() => markBedAvailableAction(bed.bedId!), bed.bedNumber + ' is available after cleaning.')} className="ml-1 rounded bg-white/70 px-1.5 py-0.5 text-amber-900">Release</button>}</div>; })}</div><p className="mt-3 text-xs text-gray-500">{ready} available · {reserved} reserved · {outOfService} out of service · {cleaning} cleaning</p>{canManageBeds && <form onSubmit={(event) => handleAddBeds(event, ward.id)} className="mt-4 flex items-end gap-2 border-t border-gray-100 pt-3"><label className="text-xs font-medium text-gray-600">Add beds<input name="bedCount" type="number" min={1} max={100} defaultValue={2} className={inputClass + ' mt-1 w-24'} /></label><button disabled={pending} className={secondaryButton}>Add capacity</button></form>}</div>; })}</div></section>}
+    {wards.length > 0 && <WardInventory wards={wards} canManageBeds={canManageBeds} canReleaseBeds={isNurse} pending={pending} onRun={run} onAddBeds={handleAddBeds} onDeleteWard={deleteWard} />}
 
     <section className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200"><div className="flex items-center justify-between border-b border-gray-200 px-5 py-4"><div><h2 className="text-lg font-semibold text-gray-900">Current inpatient census</h2><p className="text-sm text-gray-500">Open a care record for nursing, clinical review, transfer, and discharge.</p></div><span className="rounded-full bg-blue-100 px-3 py-1 text-sm font-semibold text-blue-800">{activeCount} admitted</span></div>{activeAdmissions.length === 0 ? <p className="p-8 text-center text-sm text-gray-500">No active admissions.</p> : <div className="divide-y divide-gray-200">{activeAdmissions.map((admission) => <details key={admission.id} className="group"><summary className="grid cursor-pointer list-none gap-3 px-5 py-4 hover:bg-gray-50 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-center"><div><span className="font-semibold text-gray-900">{admission.patientName} {admission.patientLastName}</span><span className="ml-2 text-xs text-gray-500">ID {admission.patientId} · {admission.admissionNumber}</span><span className="block text-xs text-gray-500">{admission.diagnosis}</span></div><div><span className="block text-sm font-medium text-gray-800">{admission.wardName}{admission.bedNumber ? ` · ${admission.bedNumber}` : ' · Awaiting bed'}</span><span className="text-xs text-gray-500">Admitted {day(admission.admittedAt)}</span></div><div><span className="block text-sm text-gray-800">{admission.source}</span><span className="block text-xs text-gray-500">{admission.sourceDetails || 'Source details not recorded'}</span><span className="text-xs text-gray-500">{admission.attendingDoctorName ? `Dr. ${admission.attendingDoctorName}` : 'No attending clinician'}</span></div><span className="rounded-md bg-blue-50 px-3 py-2 text-center text-sm font-semibold text-blue-700 group-open:bg-blue-100">Open care record</span></summary><div className="border-t border-gray-100 bg-gray-50/60 px-4 py-5 sm:px-6">
         <div className="mb-5 flex flex-wrap gap-2 text-sm"><Link href={`/patients/${admission.patientId}`} className="rounded-md border border-gray-300 bg-white px-3 py-2 font-medium text-blue-700 hover:bg-blue-50">Patient record</Link>{['super_admin','admin','doctor','specialist','emergency','laboratory'].includes(props.actorRole) && <Link href="/laboratory" className="rounded-md border border-gray-300 bg-white px-3 py-2 font-medium text-blue-700 hover:bg-blue-50">Laboratory investigations</Link>}{['super_admin','admin','doctor','specialist','emergency','radiology'].includes(props.actorRole) && <Link href="/radiology" className="rounded-md border border-gray-300 bg-white px-3 py-2 font-medium text-blue-700 hover:bg-blue-50">Radiology</Link>}{['super_admin','admin','nurse'].includes(props.actorRole) && <Link href="/nursing" className="rounded-md border border-gray-300 bg-white px-3 py-2 font-medium text-blue-700 hover:bg-blue-50">Nursing &amp; medication station</Link>}</div>

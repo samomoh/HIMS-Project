@@ -261,6 +261,13 @@ export const wards = pgTable('wards', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const wardPhotos = pgTable('ward_photos', {
+  wardId: integer('ward_id').primaryKey().references(() => wards.id, { onDelete: 'cascade' }),
+  photoData: bytea('photo_data').notNull(),
+  photoMimeType: varchar('photo_mime_type', { length: 32 }).notNull(),
+  uploadedAt: timestamp('uploaded_at').defaultNow().notNull(),
+});
+
 export const wardBeds = pgTable('ward_beds', {
   id: serial('id').primaryKey(),
   wardId: integer('ward_id').references(() => wards.id, { onDelete: 'cascade' }).notNull(),

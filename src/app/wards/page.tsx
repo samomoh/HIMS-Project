@@ -1,5 +1,5 @@
 import { db } from '@/db';
-import { emergencyTriage, imagingResults, labResults, medicationAdministrations, patients, prescriptions, users, vitals, wardAdmissions, wardBeds, wardCareEntries, wards } from '@/db/schema';
+import { emergencyTriage, imagingResults, labResults, medicationAdministrations, patients, prescriptions, users, vitals, wardAdmissions, wardBeds, wardCareEntries, wardPhotos, wards } from '@/db/schema';
 import { and, asc, desc, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
 import { currentUser } from '@/lib/auth';
 import WardsClient from './WardsClient';
@@ -26,8 +26,8 @@ export default async function WardsPage() {
     .leftJoin(users, eq(users.id, wardAdmissions.attendingDoctorId));
 
   const [bedList, clinicianList, patientList, activeAdmissions, pendingDischarges, recentFinalizedDischarges, erAwaitingAdmission] = await Promise.all([
-    db.select({ wardId: wards.id, wardName: wards.name, specialty: wards.specialty, location: wards.location, bedId: wardBeds.id, bedNumber: wardBeds.bedNumber, bedStatus: wardBeds.status })
-      .from(wards).leftJoin(wardBeds, eq(wardBeds.wardId, wards.id)).where(eq(wards.active, true)).orderBy(asc(wards.name), asc(wardBeds.bedNumber)),
+    db.select({ wardId: wards.id, wardName: wards.name, specialty: wards.specialty, location: wards.location, hasPhoto: wardPhotos.wardId, bedId: wardBeds.id, bedNumber: wardBeds.bedNumber, bedStatus: wardBeds.status })
+      .from(wards).leftJoin(wardPhotos, eq(wardPhotos.wardId, wards.id)).leftJoin(wardBeds, eq(wardBeds.wardId, wards.id)).where(eq(wards.active, true)).orderBy(asc(wards.name), asc(wardBeds.bedNumber)),
     db.select({ id: users.id, name: users.name, role: users.role }).from(users).where(inArray(users.role, ['doctor', 'specialist'])).orderBy(asc(users.name)),
     db.select({ id: patients.id, firstName: patients.firstName, lastName: patients.lastName, dob: patients.dob, gender: patients.gender, contact: patients.contact })
       .from(patients).orderBy(desc(patients.createdAt)).limit(1000),

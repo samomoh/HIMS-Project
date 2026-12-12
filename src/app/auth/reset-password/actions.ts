@@ -1,6 +1,5 @@
 'use server';
 
-import { randomBytes } from 'node:crypto';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { headers as requestHeaders } from 'next/headers';
 import { db } from '@/db';
@@ -8,6 +7,7 @@ import { users } from '@/db/schema';
 import { hashPassword, hashResetToken } from '@/lib/auth';
 import { logAuditTrail } from '@/lib/audit';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
+import { sendPasswordSetupEmail } from '@/lib/password-reset-email';
 
 const genericMessage = 'If an account with that email exists, a reset link will be sent.';
 
@@ -18,42 +18,10 @@ export async function requestPasswordResetAction(email: string) {
 
   const user = await db.query.users.findFirst({ where: eq(users.email, normalizedEmail) });
   if (!user) return { success: true, message: genericMessage };
-
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.RESET_EMAIL_FROM;
-  let origin = '';
   try {
-    const configuredUrl = new URL(process.env.APP_URL ?? '');
-    const localDevelopment = process.env.NODE_ENV !== 'production' && configuredUrl.hostname === 'localhost' && configuredUrl.protocol === 'http:';
-    if ((configuredUrl.protocol === 'https:' || localDevelopment) && configuredUrl.pathname === '/') origin = configuredUrl.origin;
-  } catch { /* Keep reset behavior indistinguishable when configuration is incomplete. */ }
-  if (!apiKey || !from || !origin) {
-    console.error('Password reset email is not configured; no reset link was sent.');
-    return { success: true, message: genericMessage };
-  }
-
-  const token = randomBytes(32).toString('base64url');
-  const expiry = new Date(Date.now() + 30 * 60 * 1000);
-  await db.update(users).set({ resetToken: hashResetToken(token), resetTokenExpiry: expiry }).where(eq(users.id, user.id));
-  const resetUrl = `${origin}/auth/reset-password?token=${encodeURIComponent(token)}`;
-
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from,
-        to: [user.email],
-        subject: 'Reset your HealthAI password',
-        text: `A password reset was requested for your HealthAI account. Use this link within 30 minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.`,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new Error(`Email service returned ${response.status}.`);
-    await logAuditTrail(user.id, 'Requested Password Reset', 'Authentication', 'Password reset email sent.');
+    await sendPasswordSetupEmail(user, user.id);
   } catch (error) {
-    await db.update(users).set({ resetToken: null, resetTokenExpiry: null }).where(eq(users.id, user.id));
-    console.error('Password reset email could not be sent.', error);
+    console.error('Password reset request could not be processed.', error);
   }
   return { success: true, message: genericMessage };
 }

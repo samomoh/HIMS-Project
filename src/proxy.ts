@@ -5,6 +5,7 @@ const permissions: Array<[string, Role[]]> = [
   ['/wards', ['super_admin', 'admin', 'doctor', 'specialist', 'nurse', 'receptionist', 'emergency', 'pharmacist', 'laboratory', 'radiology', 'medical_records']],
   ['/shifts', ['super_admin', 'admin', 'hr', 'doctor', 'specialist', 'nurse', 'receptionist', 'pharmacist', 'laboratory', 'radiology', 'emergency', 'medical_records', 'health_authority', 'ict_support']],
   ['/staff', ['super_admin', 'admin', 'hr']],
+  ['/users', ['super_admin', 'admin']],
   ['/physician', ['super_admin', 'admin', 'doctor']],
   ['/specialist', ['super_admin', 'admin', 'specialist']],
   ['/nursing', ['super_admin', 'admin', 'nurse']],
