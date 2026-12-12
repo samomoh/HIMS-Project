@@ -3,6 +3,7 @@ import { db } from '@/db';
 import { users } from '@/db/schema';
 import { requireUser } from '@/lib/auth';
 import { ROLES, type Role } from '@/lib/session-token';
+import { getPasswordEmailConfigIssue } from '@/lib/password-reset-email';
 import UsersClient from './UsersClient';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,7 @@ export default async function SystemUsersPage() {
       actorRole={actor.role}
       roleNames={roleNames}
       availableRoles={visibleRoles}
+      emailConfigIssue={getPasswordEmailConfigIssue()}
     />
   );
 }

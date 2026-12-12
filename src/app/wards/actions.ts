@@ -239,10 +239,10 @@ export async function administerWardMedicationAction(data: { admissionId: number
   const [admission] = await db.select({ patientId: wardAdmissions.patientId, status: wardAdmissions.status })
     .from(wardAdmissions).where(eq(wardAdmissions.id, data.admissionId)).limit(1);
   if (!admission || admission.status !== 'Admitted') throw new Error('Medication can only be recorded for an active admission.');
-  const [prescription] = await db.select({ id: prescriptions.id, status: prescriptions.status, medication: prescriptions.medication })
+  const [prescription] = await db.select({ id: prescriptions.id, status: prescriptions.status, medication: prescriptions.medication, dosage: prescriptions.dosage })
     .from(prescriptions).where(and(eq(prescriptions.id, data.prescriptionId), eq(prescriptions.patientId, admission.patientId))).limit(1);
   if (!prescription || prescription.status !== 'Dispensed') throw new Error('Only a dispensed prescription for this patient can be administered.');
-  await db.insert(medicationAdministrations).values({ prescriptionId: prescription.id, nurseId: actor.id, notes: data.notes.trim() || null });
+  await db.insert(medicationAdministrations).values({ prescriptionId: prescription.id, nurseId: actor.id, outcome: 'Given', administeredDose: prescription.dosage, notes: data.notes.trim() || null });
   await safeAudit(actor.id, 'Administered Medication', `Recorded administration of prescription ${prescription.id} during ward admission.`);
   revalidatePath(WARD_PATH);
   revalidatePath('/nursing');

@@ -23,11 +23,13 @@ export default function UsersClient({
   actorRole,
   roleNames,
   availableRoles,
+  emailConfigIssue,
 }: {
   initialUsers: SystemUser[];
   actorRole: Role;
   roleNames: Record<Role, string>;
   availableRoles: readonly Role[];
+  emailConfigIssue: string | null;
 }) {
   const router = useRouter();
   const [name, setName] = useState('');
@@ -50,13 +52,17 @@ export default function UsersClient({
     setNotice(null);
     try {
       const result = await createSystemUserAction({ name, email, role, department }, mode, mode === 'manual' ? password : undefined);
+      if (result.blocked) {
+        setNotice({ message: `No account was created. ${result.emailIssue} Configure Resend, then try again or choose manual password setup.`, error: true });
+        return;
+      }
       setName(''); setEmail(''); setDepartment(''); setPassword(''); setConfirm('');
       setNotice({
         message: mode === 'manual'
           ? `Account created for ${result.user.email}. Share the initial password with them securely.`
           : result.emailSent
             ? `Account created. A password setup link was sent to ${result.user.email}.`
-            : 'Account created without a password. Email delivery is unavailable; set a password manually below or configure email first.',
+            : `Account created without a password. ${result.emailIssue ?? 'Email delivery failed.'} Set a password manually below or fix email configuration and retry.`,
         error: mode === 'email' && !result.emailSent,
       });
       router.refresh();
@@ -114,6 +120,7 @@ export default function UsersClient({
                 <span><strong className="flex items-center gap-2 text-sm text-gray-900"><KeyRound size={16} /> Set a password manually</strong><small className="mt-1 block text-gray-600">Use at least 12 characters and share it with the user securely.</small></span>
               </label>
             </div>
+            {emailConfigIssue && <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Email setup links are unavailable: {emailConfigIssue} Account creation by email will be blocked until this is fixed; choose manual password setup to create an account now.</p>}
           </fieldset>
 
           {mode === 'manual' && <>

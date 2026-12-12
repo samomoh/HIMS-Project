@@ -40,6 +40,11 @@ export async function createSystemUserAction(value: unknown, mode: CreateMode, p
     throw new Error('Only a super administrator can create administrator accounts.');
   }
 
+  if (mode === 'email') {
+    const configIssue = getPasswordEmailConfigIssue();
+    if (configIssue) return { blocked: true as const, emailIssue: configIssue };
+  }
+
   let passwordHash: string | null = null;
   if (mode === 'manual') {
     if (typeof password !== 'string') throw new Error('Enter an initial password.');
@@ -71,8 +76,10 @@ export async function createSystemUserAction(value: unknown, mode: CreateMode, p
   revalidatePath('/users');
   revalidatePath('/staff');
   return {
+    blocked: false as const,
     user: { id: created.id, email: created.email, role: created.role, name: created.name, department: created.department },
     emailSent,
+    emailIssue: emailSent ? null : getPasswordEmailConfigIssue() ?? 'The account was created, but the email provider did not accept the setup message. Check the server log and email provider before retrying.',
   };
 }
 
@@ -105,6 +112,9 @@ export async function sendSystemUserPasswordEmailAction(id: number) {
     columns: { id: true, email: true, role: true, passwordHash: true },
   });
   if (!target || !canManageTarget(actor.role, target.role)) throw new Error('This account cannot be managed by your role.');
+
+  const configIssue = getPasswordEmailConfigIssue();
+  if (configIssue) return { success: false, message: configIssue };
 
   const key = rateLimitKey('managed-password-email', String(actor.id), String(target.id));
   if (await consumeRateLimit(key, 4, 60 * 60_000)) {

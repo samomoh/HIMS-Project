@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { HeartPulse, ClipboardList, Pill, User, Plus, X, Search, Activity } from 'lucide-react';
 import Link from 'next/link';
 import { recordVitalsAction, administerMedicationAction } from './actions';
+import { addWardCareEntryAction } from '@/app/wards/actions';
 
 type Patient = any;
 type Nurse = any;
@@ -12,11 +13,15 @@ type Prescription = any;
 export default function NursingClient({ 
   patients,
   nurses,
-  prescriptions
+  prescriptions,
+  admissions = [],
+  careEntries = [],
 }: { 
   patients: Patient[],
   nurses: Nurse[],
-  prescriptions: Prescription[]
+  prescriptions: Prescription[],
+  admissions?: any[],
+  careEntries?: any[]
 }) {
   const [activeTab, setActiveTab] = useState<'Vitals' | 'Medications' | 'Care Coordination'>('Vitals');
   
@@ -40,6 +45,9 @@ export default function NursingClient({
   const [selectedPrescription, setSelectedPrescription] = useState<Prescription | null>(null);
   const [medsData, setMedsData] = useState({
     nurseId: nurses.length > 0 ? nurses[0].id : 0,
+    outcome: 'Given' as 'Given' | 'Refused' | 'Held' | 'Omitted',
+    administeredDose: '',
+    reason: '',
     notes: '',
   });
 
@@ -98,6 +106,9 @@ export default function NursingClient({
     setSelectedPrescription(p);
     setMedsData({
       nurseId: nurses.length > 0 ? nurses[0].id : 0,
+      outcome: 'Given',
+      administeredDose: p.dosage,
+      reason: '',
       notes: '',
     });
     setMedsModalOpen(true);
@@ -112,6 +123,9 @@ export default function NursingClient({
       await administerMedicationAction({
         prescriptionId: selectedPrescription.id,
         nurseId: medsData.nurseId,
+        outcome: medsData.outcome,
+        administeredDose: medsData.administeredDose,
+        reason: medsData.reason,
         notes: medsData.notes,
       });
       window.location.reload();
@@ -243,9 +257,11 @@ export default function NursingClient({
                       <div className="hidden sm:flex sm:flex-col sm:items-end">
                         {presc.administrations?.length > 0 ? (
                           <>
-                            <p className="text-sm leading-6 text-green-600 font-medium">Last Administered:</p>
+                            <p className={`text-sm leading-6 font-medium ${presc.administrations[0].outcome === 'Given' ? 'text-green-700' : 'text-amber-700'}`}>Last outcome: {presc.administrations[0].outcome || 'Given'}</p>
                             <p className="text-xs text-gray-500">{new Date(presc.administrations[0].administeredAt).toLocaleString()}</p>
                             <p className="text-xs text-gray-500">by Nurse {presc.administrations[0].nurse.name}</p>
+                            {presc.administrations[0].administeredDose && <p className="text-xs text-gray-600">Dose: {presc.administrations[0].administeredDose}</p>}
+                            {presc.administrations[0].reason && <p className="max-w-xs text-right text-xs text-amber-800">{presc.administrations[0].reason}</p>}
                           </>
                         ) : (
                           <p className="text-sm leading-6 text-yellow-600 font-medium">Not yet administered</p>
@@ -264,42 +280,24 @@ export default function NursingClient({
       )}
 
       {activeTab === 'Care Coordination' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {filteredPatients.filter((p:any) => p.medicalRecords?.[0]?.wardAdmission).map((patient: any) => {
-            const record = patient.medicalRecords[0];
-            return (
-              <div key={`coord-${patient.id}`} className="bg-white shadow-sm ring-1 ring-gray-200 rounded-xl overflow-hidden">
-                <div className="p-4 border-b border-gray-200 bg-purple-50 flex justify-between items-center">
-                  <h3 className="text-lg font-bold text-purple-900">{patient.firstName} {patient.lastName}</h3>
-                  <span className="inline-flex items-center rounded-md bg-purple-100 px-2 py-1 text-xs font-medium text-purple-800">
-                    Admitted
-                  </span>
-                </div>
-                <div className="p-5 space-y-4">
-                  <div>
-                    <h4 className="text-xs font-bold uppercase text-gray-500 tracking-wider">Ward & Bed</h4>
-                    <p className="text-sm text-gray-900 font-medium">{record.wardAdmission}</p>
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold uppercase text-gray-500 tracking-wider">Diagnosis</h4>
-                    <p className="text-sm text-gray-900">{record.diagnosis}</p>
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-bold uppercase text-gray-500 tracking-wider">Doctor&apos;s Orders</h4>
-                    <div className="bg-gray-50 p-3 rounded border border-gray-100 mt-1">
-                      <p className="text-sm text-gray-700 whitespace-pre-wrap">{record.treatment}</p>
-                      {record.notes && <p className="text-sm text-gray-500 italic mt-2">&quot;{record.notes}&quot;</p>}
-                    </div>
-                  </div>
-                </div>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">Active inpatient care plans, handoff notes, and observations are shared with the Wards care record.</div>
+          {admissions.map((admission: any) => {
+            const entries = careEntries.filter((entry: any) => entry.admissionId === admission.id);
+            return <section key={admission.id} className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-purple-50 px-5 py-4">
+                <div><h3 className="font-semibold text-purple-950">{admission.firstName} {admission.lastName}</h3><p className="text-xs text-gray-600">{admission.admissionNumber} · {admission.wardName}{admission.bedNumber ? ` · Bed ${admission.bedNumber}` : ' · Awaiting bed'}</p></div>
+                <Link href={`/patients/${admission.patientId}`} className="text-sm font-semibold text-blue-700 hover:underline">Open patient chart</Link>
               </div>
-            );
+              <div className="grid gap-4 p-5 lg:grid-cols-[1fr_1fr]">
+                <div><h4 className="text-xs font-bold uppercase tracking-wide text-gray-500">Admission diagnosis</h4><p className="mt-1 text-sm text-gray-800">{admission.diagnosis}</p><h4 className="mt-4 text-xs font-bold uppercase tracking-wide text-gray-500">Recent care updates</h4><div className="mt-2 max-h-72 space-y-2 overflow-y-auto">{entries.length ? entries.map((entry: any) => <article key={entry.id} className="rounded-lg border border-gray-200 p-3"><div className="flex justify-between gap-2"><strong className="text-sm text-gray-800">{entry.entryType}</strong><time className="text-xs text-gray-500">{new Date(entry.createdAt).toLocaleString()}</time></div><p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">{entry.note}</p><p className="mt-1 text-xs text-gray-500">{entry.authorName || 'Staff'}</p></article>) : <p className="text-sm text-gray-500">No care updates recorded yet.</p>}</div></div>
+                <form onSubmit={async (event) => { event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); setIsSubmitting(true); try { await addWardCareEntryAction({ admissionId: admission.id, entryType: String(data.get('entryType')), note: String(data.get('note')) }); form.reset(); window.location.reload(); } catch (error) { alert(error instanceof Error ? error.message : 'Unable to save care update.'); } finally { setIsSubmitting(false); } }} className="space-y-3 rounded-lg bg-gray-50 p-4">
+                  <h4 className="font-semibold text-gray-900">Add care update</h4><label className="block text-sm font-medium text-gray-700">Update type<select name="entryType" className="mt-1 block w-full rounded-md border border-gray-300 bg-white p-2"><option>Nursing Care</option><option>Care Observation</option></select></label><label className="block text-sm font-medium text-gray-700">Handoff or care note<textarea name="note" required maxLength={10000} rows={5} className="mt-1 block w-full rounded-md border border-gray-300 p-2" placeholder="Document care provided, patient response, pending tasks, and who needs follow-up." /></label><button disabled={isSubmitting} className="rounded-md bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{isSubmitting ? 'Saving…' : 'Save care update'}</button>
+                </form>
+              </div>
+            </section>;
           })}
-          {filteredPatients.filter((p:any) => p.medicalRecords?.[0]?.wardAdmission).length === 0 && (
-            <div className="col-span-full py-12 text-center text-sm text-gray-500 bg-white rounded-xl shadow-sm ring-1 ring-gray-200">
-              No admitted patients requiring care coordination at this time.
-            </div>
-          )}
+          {admissions.length === 0 && <div className="rounded-xl bg-white py-12 text-center text-sm text-gray-500 shadow-sm ring-1 ring-gray-200">No active inpatient admissions to coordinate.</div>}
         </div>
       )}
 
@@ -395,14 +393,23 @@ export default function NursingClient({
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Administration Notes</label>
+                <label className="mb-1 block text-sm font-medium text-gray-700">Dose outcome</label>
+                <select required value={medsData.outcome} onChange={e => setMedsData({...medsData, outcome: e.target.value as typeof medsData.outcome})} className="block w-full rounded-md border-0 py-2 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600 sm:text-sm">
+                  <option>Given</option><option>Refused</option><option>Held</option><option>Omitted</option>
+                </select>
+              </div>
+
+              {medsData.outcome === 'Given' ? <div><label className="mb-1 block text-sm font-medium text-gray-700">Dose actually administered</label><input required maxLength={100} value={medsData.administeredDose} onChange={e => setMedsData({...medsData, administeredDose: e.target.value})} className="block w-full rounded-md border-0 py-2 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600 sm:text-sm" /></div> : <div><label className="mb-1 block text-sm font-medium text-gray-700">Reason dose was not given</label><textarea required maxLength={2000} rows={2} value={medsData.reason} onChange={e => setMedsData({...medsData, reason: e.target.value})} className="block w-full rounded-md border-0 py-2 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600 sm:text-sm" placeholder="Document reason and follow-up/escalation." /></div>}
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Administration notes</label>
                 <textarea rows={3} value={medsData.notes} onChange={e => setMedsData({...medsData, notes: e.target.value})} className="block w-full rounded-md border-0 py-1.5 text-gray-900 shadow-sm ring-1 ring-inset ring-gray-300 focus:ring-2 focus:ring-blue-600 sm:text-sm sm:leading-6" placeholder="E.g. Taken with food, patient tolerated well..." />
               </div>
 
               <div className="mt-6 flex justify-end gap-3 pt-4 border-t border-gray-100">
                 <button type="button" onClick={() => setMedsModalOpen(false)} className="px-4 py-2 text-sm text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50">Cancel</button>
                 <button type="submit" disabled={isSubmitting} className="px-4 py-2 text-sm text-white bg-blue-600 rounded-md hover:bg-blue-500 disabled:opacity-50">
-                  {isSubmitting ? 'Recording...' : 'Record Dose Given'}
+                  {isSubmitting ? 'Saving…' : 'Save medication record'}
                 </button>
               </div>
             </form>

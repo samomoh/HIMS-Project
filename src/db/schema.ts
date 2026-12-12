@@ -187,6 +187,9 @@ export const medicationAdministrations = pgTable('medication_administrations', {
   prescriptionId: integer('prescription_id').references(() => prescriptions.id).notNull(),
   nurseId: integer('nurse_id').references(() => users.id).notNull(),
   administeredAt: timestamp('administered_at').defaultNow().notNull(),
+  outcome: varchar('outcome', { length: 20 }).notNull().default('Given'),
+  administeredDose: varchar('administered_dose', { length: 100 }),
+  reason: text('reason'),
   notes: text('notes'),
 });
 
